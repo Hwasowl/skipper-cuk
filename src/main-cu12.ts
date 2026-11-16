@@ -164,8 +164,9 @@ async function main(): Promise<void> {
   );
   const page = await context.newPage();
   page.on('dialog', (dialog) => {
-    console.log(`  (알림창) ${dialog.message()}`);
-    dialog.dismiss().catch(() => {});
+    console.log(`  (알림창${dialog.type() === 'beforeunload' ? ' - 페이지 이탈 확인' : ''}) ${dialog.message()}`);
+    // beforeunload를 dismiss하면 "머무르기"가 되어 goto가 ERR_ABORTED로 취소되므로 accept(떠나기)한다.
+    (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {});
   });
   await page.goto(START_URL);
 
