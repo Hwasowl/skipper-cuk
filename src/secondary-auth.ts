@@ -15,7 +15,7 @@ export async function handleSecondaryAuth(page: Page, config: Config): Promise<b
 
   if (!config.gmailUser || !config.gmailAppPassword) {
     console.log('  2차 인증 창이 떴습니다. 브라우저에서 직접 인증하세요.');
-    console.log('  (.env에 GMAIL_USER / GMAIL_APP_PASSWORD를 넣으면 자동으로 처리합니다)');
+    console.log('  (login.txt에 구글계정 / 구글앱비밀번호를 적으면 자동으로 처리합니다)');
     await waitForManualAuth(page);
     return true;
   }

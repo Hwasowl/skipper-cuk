@@ -1,8 +1,7 @@
-import { chromium, type Frame, type Page } from 'playwright';
-import readline from 'node:readline/promises';
-import { stdin as input, stdout as output } from 'node:process';
+import type { Frame, Page } from 'playwright';
 import fs from 'node:fs';
 import { loadConfig } from './config.ts';
+import { cliHooks, report, type Hooks } from './hooks.ts';
 
 const BASE = 'https://www.cu12.ac.kr';
 const START_URL = process.env.CU12_START_URL ?? `${BASE}/el/main/main_form.acl`;
@@ -117,7 +116,7 @@ function fmt(sec: number): string {
 }
 
 // 강의 페이지(contents_vod_view_form)에서 영상이 끝날 때까지 실시간 시청한다.
-async function watchCurrentVideo(page: Page, isStopped: () => boolean): Promise<void> {
+async function watchCurrentVideo(page: Page): Promise<void> {
   let frame: Frame | undefined;
   for (let i = 0; i < 30 && !frame; i++) {
     frame = findPlayerFrame(page);
@@ -148,17 +147,16 @@ async function watchCurrentVideo(page: Page, isStopped: () => boolean): Promise<
         lastLogAt = Date.now();
         const pct = st.duration > 0 ? Math.floor((st.currentTime / st.duration) * 100) : 0;
         console.log(`  → 시청 중... ${fmt(st.currentTime)} / ${fmt(st.duration)} (${pct}%)`);
+        report({ time: `${fmt(st.currentTime)} / ${fmt(st.duration)}`, percent: pct });
       }
     }
     if (Date.now() > deadline) throw new Error('재생 시간이 예상보다 너무 오래 걸려 중단합니다.');
-    if (isStopped()) return;
     await page.waitForTimeout(3_000);
   }
 }
 
-async function main(): Promise<void> {
-  // 강의 소리가 나지 않도록 매크로 브라우저 전체를 음소거한다 (재생·출석에는 영향 없음).
-  const browser = await chromium.launch({ headless: false, args: ['--mute-audio'] });
+export async function runCu12(hooks: Hooks): Promise<void> {
+  const browser = await hooks.launch();
   const context = await browser.newContext(
     fs.existsSync(STATE_FILE) ? { storageState: STATE_FILE } : undefined,
   );
@@ -170,7 +168,6 @@ async function main(): Promise<void> {
   });
   await page.goto(START_URL);
 
-  const rl = readline.createInterface({ input, output });
   const { loginId, loginPw } = loadConfig('cu12');
 
   // 메인 페이지에 로그인 링크가 없으면 저장된 세션으로 이미 로그인된 상태
@@ -189,21 +186,15 @@ async function main(): Promise<void> {
     console.log('────────────────────────────────────');
     console.log('[공유대학] login.txt에 공유대학아이디/공유대학비밀번호를 적어두면 다음부터 자동 로그인됩니다.');
     console.log('[공유대학] 1) 브라우저에서 직접 로그인하세요 (한 번 로그인하면 다음 실행부터는 유지됩니다)');
-    console.log('[공유대학] 2) 로그인이 끝나면 이 터미널에 Enter 키를 누르세요');
+    console.log('[공유대학] 2) 로그인이 끝나면 "로그인 완료했어요" 버튼(터미널에서는 Enter)을 누르세요');
     console.log('────────────────────────────────────');
-    await rl.question('로그인 완료 후 Enter... ');
+    await hooks.waitForManualLogin();
   }
   await context.storageState({ path: STATE_FILE });
 
-  let stopRequested = false;
-  rl.on('line', (line) => {
-    if (line.trim().toLowerCase() === 'q') {
-      stopRequested = true;
-      console.log('종료 요청됨 — 현재 강의를 마치는 대로 종료합니다.');
-    }
-  });
+  hooks.stopRequested(); // CLI는 여기서부터 q 입력을 듣는다
   console.log('────────────────────────────────────');
-  console.log('나의과정의 진행중 과정을 자동으로 수강합니다. 중간에 멈추려면 q 를 입력하고 Enter 하세요.');
+  console.log('나의과정의 진행중 과정을 자동으로 수강합니다. 중간에 멈추려면 "이 강의까지만 듣기" 버튼(터미널에서는 q + Enter)을 누르세요.');
   console.log('────────────────────────────────────');
 
   let lastFailedKey: string | null = null;
@@ -212,7 +203,7 @@ async function main(): Promise<void> {
   let aborted = false;
 
   // 수강할 강의가 하나도 남지 않을 때까지: 과정 → 첫 미완료 차시 시청 → 처음부터 다시 확인
-  outer: while (!stopRequested) {
+  outer: while (!hooks.stopRequested()) {
     await context.storageState({ path: STATE_FILE });
     const courses = await collectCourses(page);
     if (courses.length === 0) {
@@ -227,6 +218,13 @@ async function main(): Promise<void> {
       console.log(`[${course.title}] 열린 강의 ${lessons.length}건 — 미완료 ${pending.length}건`);
       if (pending.length > 0) {
         target = { course, lesson: pending[0] };
+        report({
+          course: course.title,
+          title: pending[0].title,
+          time: '',
+          percent: 0,
+          lectures: lessons.map((l) => ({ title: l.title, done: l.completed })),
+        });
         break;
       }
     }
@@ -245,8 +243,8 @@ async function main(): Promise<void> {
       // 강의실 페이지에서 해당 차시 링크를 직접 클릭 (사이트 JS viewGo 그대로 사용)
       await page.locator(`a.vod_contents[cseq="${lesson.cseq}"]`).click();
       await page.waitForURL(/contents_vod_view_form/, { timeout: 30_000 });
-      await watchCurrentVideo(page, () => stopRequested);
-      if (!stopRequested) console.log('  → 영상 종료');
+      await watchCurrentVideo(page);
+      console.log('  → 영상 종료');
       await page.waitForTimeout(5_000); // 출석 반영 대기
     } catch (error) {
       console.error(`시청 실패: ${error instanceof Error ? error.message : String(error)}`);
@@ -259,7 +257,7 @@ async function main(): Promise<void> {
       lastFailedKey = null;
       consecutiveFailures = 0;
       console.log(`  → 완료 확인: ${lesson.title}`);
-    } else if (!stopRequested) {
+    } else {
       consecutiveFailures = key === lastFailedKey ? consecutiveFailures + 1 : 1;
       lastFailedKey = key;
       console.error(`  → 아직 완료로 표시되지 않았습니다 (${consecutiveFailures}/3)`);
@@ -272,12 +270,15 @@ async function main(): Promise<void> {
   }
 
   await context.storageState({ path: STATE_FILE });
-  rl.close();
   await browser.close();
   console.log(`종료했습니다. 이번 실행에서 완료한 강의: ${watched}건${aborted ? ' (오류로 중단)' : ''}`);
 }
 
-main().catch((error) => {
-  console.error('치명적 오류:', error);
-  process.exit(1);
-});
+if (process.argv[1]?.endsWith('main-cu12.ts')) {
+  runCu12(cliHooks())
+    .then(() => process.exit(0))
+    .catch((error) => {
+      console.error('치명적 오류:', error);
+      process.exit(1);
+    });
+}

@@ -16,10 +16,10 @@ export interface Config {
 export type Site = 'ecyber' | 'cu12';
 
 // 계정 정보는 모두 메모장으로 고치는 login.txt 한 곳에 둔다.
-const LOGIN_FILE = 'login.txt';
+export const LOGIN_FILE = 'login.txt';
 
 // 사이트별 아이디/비밀번호 키와 안내용 이름
-const SITE_KEYS = {
+export const SITE_KEYS = {
   ecyber: { name: '가톨릭대 사이버캠퍼스', id: '아이디', pw: '비밀번호' },
   cu12: { name: '가톨릭공유대학', id: '공유대학아이디', pw: '공유대학비밀번호' },
 } as const;
@@ -75,6 +75,21 @@ function readLoginFileUntilFilled(file: string, site: Site): { loginId?: string;
     const result = spawnSync('notepad', [file]); // 메모장을 닫을 때까지 대기
     if (result.error) throw new Error(`메모장을 열 수 없습니다: ${result.error.message}`);
   }
+}
+
+// 주석과 다른 칸은 그대로 두고, 넘겨받은 키의 값만 바꾼다. 없는 키는 끝에 덧붙인다.
+export function updateLoginText(text: string, values: Record<string, string>): string {
+  const rest = new Map(Object.entries(values).map(([k, v]) => [k, v.replace(/[\r\n]/g, '').trim()]));
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => {
+    const eq = line.indexOf('=');
+    const key = line.slice(0, eq).trim();
+    if (eq < 0 || line.trim().startsWith('#') || !(key in values)) return line;
+    const value = values[key].replace(/[\r\n]/g, '').trim();
+    rest.delete(key);
+    return `${key}=${value}`;
+  });
+  for (const [k, v] of rest) lines.push(`${k}=${v}`);
+  return lines.join('\r\n');
 }
 
 // "키=값" 줄들을 { 키: 값 }으로 읽는다. 빈 값과 # 주석 줄은 건너뛴다.

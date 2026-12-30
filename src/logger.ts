@@ -1,4 +1,5 @@
 import { formatElapsed } from './time-utils.ts';
+import { report } from './hooks.ts';
 
 export interface RunResult {
   total: number;
@@ -12,10 +13,12 @@ export class Logger {
   startLecture(idx: number, total: number, title: string, durationText: string, resumeText?: string): void {
     const suffix = resumeText ? ` (이어보기 ${resumeText})` : '';
     console.log(`[${idx}/${total}] ${title} (${durationText}) — 시작${suffix}`);
+    report({ title, time: durationText, percent: 0 });
   }
 
   progress(currentText: string, durationText: string, percent: number): void {
     console.log(`  → 시청 중... ${currentText} / ${durationText} (${percent}%)`);
+    report({ time: `${currentText} / ${durationText}`, percent });
   }
 
   endingLecture(): void {

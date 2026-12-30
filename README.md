@@ -9,6 +9,15 @@ https://github.com/user-attachments/assets/9ae01670-7cd8-4cf9-963e-0718fbe12933
 
 - Node.js 20+ (https://nodejs.org/ko/download)
 
+## exe로 실행 (Node.js 설치 불필요)
+
+`skipper-cuk.exe`를 더블클릭하면 앱 창이 열립니다. 사이트 선택, 자동 로그인 등록, 인증 메일 등록을 창에서 할 수 있습니다.
+
+- Windows의 Microsoft Edge를 사용하고, 없으면 Chrome을 사용합니다.
+- `login.txt`와 로그인 세션 파일은 exe가 있는 폴더에 만들어집니다. 다른 사람에게는 **exe 파일만** 전달하세요.
+- 서명이 없는 exe라 "Windows의 PC 보호" 경고가 뜰 수 있습니다. 앱 창을 닫으면 종료됩니다.
+- 직접 빌드: `npm install` 후 `npm run build:exe` → `dist/skipper-cuk.exe`
+
 ## 쉬운 시작
 
 터미널 명령 없이 bat 파일로 실행합니다.
@@ -60,6 +69,8 @@ https://github.com/user-attachments/assets/9ae01670-7cd8-4cf9-963e-0718fbe12933
 1. https://myaccount.google.com/apppasswords 접속 (메뉴 안쪽에 숨어 있어 주소로 바로 들어가는 게 편합니다)
 2. 앱 이름에 아무 이름(예: `skipper`)을 입력하고 **만들기**
 3. 화면에 나온 **16자리**(예: `abcd efgh ijkl mnop`)를 복사합니다. 창을 닫으면 다시 볼 수 없으니 바로 붙여넣으세요. 잃어버리면 지우고 새로 만들면 됩니다.
+
+   <img src="docs/app-password.jpg" width="480" alt="생성된 앱 비밀번호 창 (비밀번호는 가림)">
 
 **3) login.txt에 적기**
 

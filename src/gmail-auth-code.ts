@@ -12,6 +12,22 @@ export function extractAuthCode(html: string): string | undefined {
   return text.match(/인증번호\s*(\d{4})(?!\d)/)?.[1];
 }
 
+const gmailClient = (user: string, appPassword: string): ImapFlow =>
+  new ImapFlow({
+    host: 'imap.gmail.com',
+    port: 993,
+    secure: true,
+    auth: { user, pass: appPassword.replace(/\s/g, '') }, // 구글이 보여주는 띄어쓰기 형태도 허용
+    logger: false,
+  });
+
+// 등록 화면에서 앱 비밀번호가 맞는지 바로 확인한다. 실패하면 throw.
+export async function checkGmailLogin(user: string, appPassword: string): Promise<void> {
+  const client = gmailClient(user, appPassword);
+  await client.connect();
+  await client.logout().catch(() => {});
+}
+
 // requestedAt 이후 도착한 가장 최근 인증메일의 번호를 기다려 반환한다. 시간 안에 못 찾으면 undefined.
 export async function waitForAuthCode(
   user: string,
@@ -19,13 +35,7 @@ export async function waitForAuthCode(
   requestedAt: Date,
   timeoutMs = 120_000,
 ): Promise<string | undefined> {
-  const client = new ImapFlow({
-    host: 'imap.gmail.com',
-    port: 993,
-    secure: true,
-    auth: { user, pass: appPassword.replace(/\s/g, '') }, // 구글이 보여주는 띄어쓰기 형태도 허용
-    logger: false,
-  });
+  const client = gmailClient(user, appPassword);
   await client.connect();
   const lock = await client.getMailboxLock('INBOX');
   try {
