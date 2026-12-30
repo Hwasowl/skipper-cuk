@@ -155,24 +155,13 @@ async function watchCurrentVideo(page: Page): Promise<void> {
   }
 }
 
-export async function runCu12(hooks: Hooks): Promise<void> {
-  const browser = await hooks.launch();
-  const context = await browser.newContext(
-    fs.existsSync(STATE_FILE) ? { storageState: STATE_FILE } : undefined,
-  );
-  const page = await context.newPage();
-  page.on('dialog', (dialog) => {
-    console.log(`  (알림창${dialog.type() === 'beforeunload' ? ' - 페이지 이탈 확인' : ''}) ${dialog.message()}`);
-    // beforeunload를 dismiss하면 "머무르기"가 되어 goto가 ERR_ABORTED로 취소되므로 accept(떠나기)한다.
-    (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {});
-  });
-  await page.goto(START_URL);
-
-  const { loginId, loginPw } = loadConfig('cu12');
+// 메인 페이지를 열고, 로그인이 풀려 있으면 다시 로그인한다.
+async function openMainAndLogin(page: Page, hooks: Hooks, loginId?: string, loginPw?: string): Promise<void> {
+  await gotoWithRetry(page, START_URL);
 
   // 메인 페이지에 로그인 링크가 없으면 저장된 세션으로 이미 로그인된 상태
   if ((await page.locator(`a[href="${LOGIN_PATH}"]`).count()) === 0) {
-    console.log('[공유대학] 이미 로그인되어 있습니다.');
+    console.log('[공유대학] 로그인되어 있습니다.');
   } else if (loginId && loginPw) {
     console.log('[공유대학] login.txt 계정 정보로 자동 로그인합니다.');
     await gotoWithRetry(page, `${BASE}${LOGIN_PATH}`);
@@ -190,6 +179,22 @@ export async function runCu12(hooks: Hooks): Promise<void> {
     console.log('────────────────────────────────────');
     await hooks.waitForManualLogin();
   }
+}
+
+export async function runCu12(hooks: Hooks): Promise<void> {
+  const browser = await hooks.launch();
+  const context = await browser.newContext(
+    fs.existsSync(STATE_FILE) ? { storageState: STATE_FILE } : undefined,
+  );
+  const page = await context.newPage();
+  page.on('dialog', (dialog) => {
+    console.log(`  (알림창${dialog.type() === 'beforeunload' ? ' - 페이지 이탈 확인' : ''}) ${dialog.message()}`);
+    // beforeunload를 dismiss하면 "머무르기"가 되어 goto가 ERR_ABORTED로 취소되므로 accept(떠나기)한다.
+    (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {});
+  });
+  const { loginId, loginPw, extraWaitSeconds } = loadConfig('cu12');
+
+  await openMainAndLogin(page, hooks, loginId, loginPw);
   await context.storageState({ path: STATE_FILE });
 
   hooks.stopRequested(); // CLI는 여기서부터 q 입력을 듣는다
@@ -197,75 +202,68 @@ export async function runCu12(hooks: Hooks): Promise<void> {
   console.log('나의과정의 진행중 과정을 자동으로 수강합니다. 중간에 멈추려면 "이 강의까지만 듣기" 버튼(터미널에서는 q + Enter)을 누르세요.');
   console.log('────────────────────────────────────');
 
-  let lastFailedKey: string | null = null;
-  let consecutiveFailures = 0;
+  let failures = 0; // 연속 실패 횟수 (3번이면 중단)
   let watched = 0;
   let aborted = false;
 
-  // 수강할 강의가 하나도 남지 않을 때까지: 과정 → 첫 미완료 차시 시청 → 처음부터 다시 확인
-  outer: while (!hooks.stopRequested()) {
-    await context.storageState({ path: STATE_FILE });
-    const courses = await collectCourses(page);
-    if (courses.length === 0) {
-      console.log('진행중인 과정이 없습니다. (로그인이 풀렸다면 다시 실행해 로그인하세요)');
-      break;
-    }
+  // 수강할 강의가 남지 않을 때까지: 메인 → 과정 → 첫 미완료 차시 시청 → 대기 → 처음부터 다시 찾기
+  for (let round = 0; !hooks.stopRequested(); round++) {
+    try {
+      if (round > 0) await openMainAndLogin(page, hooks, loginId, loginPw);
+      await context.storageState({ path: STATE_FILE });
 
-    let target: { course: Course; lesson: Lesson } | null = null;
-    for (const course of courses) {
-      const lessons = await collectLessons(page, course);
-      const pending = lessons.filter((l) => !l.completed);
-      console.log(`[${course.title}] 열린 강의 ${lessons.length}건 — 미완료 ${pending.length}건`);
-      if (pending.length > 0) {
-        target = { course, lesson: pending[0] };
-        report({
-          course: course.title,
-          title: pending[0].title,
-          time: '',
-          percent: 0,
-          lectures: lessons.map((l) => ({ title: l.title, done: l.completed })),
-        });
+      const courses = await collectCourses(page);
+      if (courses.length === 0) throw new Error('진행중인 과정을 찾지 못했습니다.');
+
+      let target: { course: Course; lesson: Lesson } | null = null;
+      for (const course of courses) {
+        const lessons = await collectLessons(page, course);
+        const pending = lessons.filter((l) => !l.completed);
+        console.log(`[${course.title}] 열린 강의 ${lessons.length}건 — 미완료 ${pending.length}건`);
+        if (pending.length > 0) {
+          target = { course, lesson: pending[0] };
+          report({
+            course: course.title,
+            title: pending[0].title,
+            time: '',
+            percent: 0,
+            lectures: lessons.map((l) => ({ title: l.title, done: l.completed })),
+          });
+          break;
+        }
+      }
+      if (!target) {
+        console.log('────────────────────────────────────');
+        console.log('지금 수강 가능한 강의를 모두 마쳤습니다. (아직 열리지 않은 주차는 열린 뒤 다시 실행하세요)');
         break;
       }
-    }
-    if (!target) {
+
+      const { course, lesson } = target;
       console.log('────────────────────────────────────');
-      console.log('지금 수강 가능한 강의를 모두 마쳤습니다. (아직 열리지 않은 주차는 열린 뒤 다시 실행하세요)');
-      break;
-    }
+      console.log(`시청 시작: ${lesson.title} — ${course.title}`);
 
-    const { course, lesson } = target;
-    const key = `${course.lectureSeq}|${lesson.cseq}`;
-    console.log('────────────────────────────────────');
-    console.log(`시청 시작: ${lesson.title} — ${course.title}`);
-
-    try {
       // 강의실 페이지에서 해당 차시 링크를 직접 클릭 (사이트 JS viewGo 그대로 사용)
       await page.locator(`a.vod_contents[cseq="${lesson.cseq}"]`).click();
       await page.waitForURL(/contents_vod_view_form/, { timeout: 30_000 });
       await watchCurrentVideo(page);
-      console.log('  → 영상 종료');
-      await page.waitForTimeout(5_000); // 출석 반영 대기
-    } catch (error) {
-      console.error(`시청 실패: ${error instanceof Error ? error.message : String(error)}`);
-    }
+      console.log(`  → 영상 종료, 출석 시간 반영을 위해 ${extraWaitSeconds}초 기다립니다`);
+      await page.waitForTimeout(extraWaitSeconds * 1000);
 
-    // 목록에서 완료 처리가 됐는지 확인
-    const after = (await collectLessons(page, course)).find((l) => l.cseq === lesson.cseq);
-    if (after?.completed) {
+      // 목록에서 완료 처리가 됐는지 확인
+      const after = (await collectLessons(page, course)).find((l) => l.cseq === lesson.cseq);
+      if (!after?.completed) throw new Error(`아직 완료로 표시되지 않았습니다: ${lesson.title}`);
       watched += 1;
-      lastFailedKey = null;
-      consecutiveFailures = 0;
+      failures = 0;
       console.log(`  → 완료 확인: ${lesson.title}`);
-    } else {
-      consecutiveFailures = key === lastFailedKey ? consecutiveFailures + 1 : 1;
-      lastFailedKey = key;
-      console.error(`  → 아직 완료로 표시되지 않았습니다 (${consecutiveFailures}/3)`);
-      if (consecutiveFailures >= 3) {
-        console.error('같은 강의가 3회 연속 완료되지 않아 자동 진행을 중단합니다.');
+    } catch (error) {
+      failures += 1;
+      console.error(`실패 (${failures}/3): ${error instanceof Error ? error.message : String(error)}`);
+      if (failures >= 3) {
+        console.error('3회 연속 실패해 자동 진행을 중단합니다. (로그인이 풀렸다면 다시 실행하세요)');
         aborted = true;
-        break outer;
+        break;
       }
+      await page.waitForTimeout(3_000);
     }
   }
 
