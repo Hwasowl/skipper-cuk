@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { format } from 'node:util';
 import { LOGIN_FILE, LOGIN_TEMPLATE, SITE_KEYS, parseLoginFile, updateLoginText, type Site } from './config.ts';
+import { prepareDataDir } from './data-dir.ts';
 import { checkGmailLogin } from './gmail-auth-code.ts';
 import { MUTE_ARGS, onStatus, type Hooks } from './hooks.ts';
 import { runEcyber } from './main.ts';
@@ -94,6 +95,9 @@ async function openWindow(headless: boolean) {
     open: (key: string) => {
       if (LINKS[key]) spawn('explorer.exe', [LINKS[key]], { detached: true }).unref();
     },
+    openDataDir: () => {
+      spawn('explorer.exe', [process.cwd()], { detached: true }).unref();
+    },
     start: async (site: Site, manual: boolean) => {
       if (running) return;
       running = true;
@@ -144,8 +148,12 @@ async function openWindow(headless: boolean) {
 }
 
 async function main(): Promise<void> {
-  // login.txt와 로그인 세션 파일은 exe 옆에 둔다.
-  if (!/node(\.exe)?$/i.test(process.execPath)) process.chdir(path.dirname(process.execPath));
+  // exe로 실행하면 login.txt와 로그인 세션을 %LOCALAPPDATA%\skipper-cuk 한 곳에 둔다.
+  if (!/node(\.exe)?$/i.test(process.execPath) && process.env.LOCALAPPDATA) {
+    const dataDir = path.join(process.env.LOCALAPPDATA, 'skipper-cuk');
+    prepareDataDir(dataDir, path.dirname(process.execPath));
+    process.chdir(dataDir);
+  }
 
   const selftest = process.env.SKIPPER_SELFTEST === '1';
   const { context, page } = await openWindow(selftest);

@@ -53,14 +53,14 @@ details{margin-top:10px}summary{cursor:pointer}img{display:block;width:100%;bord
   <div class="site"><button class="go" data-site="ecyber"><span class="icon" aria-hidden="true"><img src="${ECYBER_ICON}" alt=""></span><span><b>사이버캠퍼스</b><span class="sub" id="st-ecyber"></span></span></button><button class="gear" data-set="ecyber" aria-label="사이버캠퍼스 계정 설정">설정</button></div>
   <div class="site"><button class="go" data-site="cu12"><span class="icon" aria-hidden="true"><img src="${CU12_ICON}" alt=""></span><span><b>가톨릭공유대학</b><span class="sub" id="st-cu12"></span></span></button><button class="gear" data-set="cu12" aria-label="가톨릭공유대학 계정 설정">설정</button></div>
   <footer class="about">
-    개발 JungsooPark · <button data-open="repo">GitHub</button><br>
+    개발 JungsooPark · <button data-open="repo">GitHub</button> · <button id="dataDir">저장 폴더 열기</button><br>
     가톨릭대학교와 관련 없는 비공식 도구입니다.<br>사용에 의한 책임은 본인에게 있습니다.
   </footer>
 </section>
 
 <section id="login" hidden>
   <h1><span class="sn"></span> 자동 로그인</h1>
-  <p class="sub">등록해 두면 다음부터 바로 시작해요. 이 PC의 login.txt에 암호화 없이 저장되니 공용 PC에서는 등록하지 마세요.</p>
+  <p class="sub">등록해 두면 다음부터 바로 시작해요. 이 PC의 저장 폴더(login.txt)에 암호화 없이 저장되니 공용 PC에서는 등록하지 마세요.</p>
   <form id="loginForm">
     <label for="uid">아이디</label><input id="uid" autocomplete="off">
     <label for="upw">비밀번호</label><input id="upw" type="password" autocomplete="off">
@@ -192,6 +192,7 @@ document.querySelectorAll('[data-site]').forEach((b) => (b.onclick = () => {
 document.querySelectorAll('[data-set]').forEach((b) => (b.onclick = () => settings(b.dataset.set)));
 document.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => api.open(b.dataset.open)));
 $('back').onclick = home;
+$('dataDir').onclick = () => api.openDataDir();
 $('home2').onclick = home;
 $('manual').onclick = () => afterLogin(true);
 $('loginForm').onsubmit = async (e) => {
