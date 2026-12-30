@@ -1,6 +1,7 @@
 # skipper-cuk
 
 가톨릭대학교 사이버캠퍼스 강의 자동 수강 매크로
+https://github.com/Hwasowl/skipper-cuk/releases
 
 <img width="554" height="765" alt="image" src="https://github.com/user-attachments/assets/f666284f-c30c-4059-b2f1-bfba052677cc" />
 
